@@ -1,6 +1,2 @@
 # Minimal Supabase CLI config. `npx supabase link` connects it to your hosted project.
 project_id = "trainer"
-
-[functions.coach]
-# The function also verifies the user token itself; keep JWT verification on.
-verify_jwt = true

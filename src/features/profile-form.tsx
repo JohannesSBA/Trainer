@@ -49,7 +49,7 @@ export function AboutSection({ d, set }: P) {
   const inch = d.heightCm ? Math.round((d.heightCm / 2.54) % 12) : undefined;
   return (
     <View>
-      <Field label="First name" value={d.name} onChangeText={(name) => set({ name })} placeholder="What should your coach call you?" autoCapitalize="words" />
+      <Field label="First name" value={d.name} onChangeText={(name) => set({ name })} placeholder="Your first name" autoCapitalize="words" />
       <Label>Units</Label>
       <Segmented options={[{ value: 'imperial', label: 'mi · lb' }, { value: 'metric', label: 'km · kg' }]} value={d.units} onChange={(units) => set({ units })} />
       <View className="mt-5 flex-row gap-3">
@@ -241,7 +241,7 @@ export function PreferencesSection({ d, set }: P) {
       <View className="flex-row flex-wrap">
         {SPLITS.map((s) => <Chip key={s.value} label={s.label} selected={d.split === s.value} onPress={() => set({ split: s.value })} />)}
       </View>
-      <Label sub="Your coach plans around these. This is not medical advice — see a professional for injuries.">Injuries or limitations</Label>
+      <Label sub="Your plan works around these. This is not medical advice — see a professional for injuries.">Injuries or limitations</Label>
       <Field label="Notes" placeholder="e.g. left knee irritated by deep squats" value={d.limitations} onChangeText={(limitations) => set({ limitations })} multiline />
       <Label>Exercises to avoid</Label>
       <View className="flex-row flex-wrap">

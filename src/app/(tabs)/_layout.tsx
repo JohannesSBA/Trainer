@@ -26,7 +26,6 @@ export default function TabsLayout() {
       <Tabs.Screen name="plan" options={{ title: 'Plan', tabBarIcon: icon('calendar-outline', 'calendar') }} />
       <Tabs.Screen name="track" options={{ title: 'Track', tabBarIcon: icon('add-circle-outline', 'add-circle') }} />
       <Tabs.Screen name="progress" options={{ title: 'Progress', tabBarIcon: icon('stats-chart-outline', 'stats-chart') }} />
-      <Tabs.Screen name="coach" options={{ title: 'AI Coach', tabBarIcon: icon('sparkles-outline', 'sparkles') }} />
     </Tabs>
   );
 }

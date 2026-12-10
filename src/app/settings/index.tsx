@@ -5,13 +5,12 @@ import { router } from 'expo-router';
 import { useState } from 'react';
 import { Alert, Platform, Pressable, Switch, Text, View } from 'react-native';
 
-import { today } from '@/domain/dates';
 import { shareExport } from '@/lib/export';
 import { requestNotificationPermission } from '@/lib/notifications';
 import { supabase, supabaseConfigured } from '@/lib/supabase';
 import { useStore } from '@/state/store';
 import { syncNow } from '@/sync/sync';
-import { Banner, Button, Card, Chip, IconButton, Row, Screen, Section, Segmented, Stepper, Title, type IconName } from '@/ui/primitives';
+import { Banner, Button, Card, Chip, IconButton, Row, Screen, Section, Segmented, Title, type IconName } from '@/ui/primitives';
 import { C } from '@/ui/theme';
 
 function useSession() {
@@ -19,19 +18,6 @@ function useSession() {
     queryKey: ['auth-session'],
     enabled: !!supabase,
     queryFn: async () => (await supabase!.auth.getSession()).data.session,
-  });
-}
-
-function useServerUsage(enabled: boolean) {
-  return useQuery({
-    queryKey: ['ai-usage-30d'],
-    enabled,
-    queryFn: async () => {
-      const since = new Date(Date.now() - 30 * 86_400_000).toISOString();
-      const { data, error } = await supabase!.from('ai_usage').select('input_tokens, output_tokens, cached').gte('created_at', since);
-      if (error) throw error;
-      return { requests: data.filter((r) => !r.cached).length, tokens: data.reduce((a, r) => a + (r.input_tokens ?? 0) + (r.output_tokens ?? 0), 0) };
-    },
   });
 }
 
@@ -70,13 +56,8 @@ export default function Settings() {
   const s = useStore();
   const session = useSession();
   const user = session.data?.user;
-  const usage = useServerUsage(!!user);
   const [syncMsg, setSyncMsg] = useState<string | undefined>();
   const [busy, setBusy] = useState<string | undefined>();
-  const month = today().slice(0, 7);
-  const localMonth = s.aiUsage.filter((u) => u.date.startsWith(month));
-  const monthTokens = localMonth.reduce((a, u) => a + u.inputTokens + u.outputTokens, 0);
-  const todayReq = s.aiUsage.find((u) => u.date === today())?.requests ?? 0;
 
   const doSync = async () => {
     setBusy('sync');
@@ -137,7 +118,7 @@ export default function Settings() {
             </>
           ) : (
             <>
-              <Text className="mb-3 text-[14px] text-muted">Sign in to back up your training and use the AI coach.</Text>
+              <Text className="mb-3 text-[14px] text-muted">Sign in to back up your training and sync it across devices.</Text>
               <Button label="Sign in or create account" size="sm" onPress={() => router.push('/auth')} />
             </>
           )}
@@ -182,22 +163,6 @@ export default function Settings() {
         </Card>
       </Section>
 
-      <Section title="AI coach">
-        <Card>
-          <ToggleRow label="Use AI coach" sub="Off = built-in planner and offline coach only" value={s.ai.enabled} onChange={(v) => s.setAi({ enabled: v })} />
-          <View className="border-t border-line py-3">
-            <Text className="mb-2 text-[13px] text-muted">Daily request limit (this device) · used today: {todayReq}</Text>
-            <Stepper label="daily limit" value={s.ai.dailyRequestLimit} step={5} min={5} max={200} onChange={(v) => s.setAi({ dailyRequestLimit: v })} />
-          </View>
-          <View className="border-t border-line py-3">
-            <Text className="mb-2 text-[13px] text-muted">Monthly token budget · used: {(monthTokens / 1000).toFixed(0)}k</Text>
-            <Stepper label="monthly budget" value={s.ai.monthlyTokenBudget / 1000} step={250} min={250} max={20000} format={(v) => `${v}k tokens`} onChange={(v) => s.setAi({ monthlyTokenBudget: v * 1000 })} />
-          </View>
-          {usage.data ? <Text className="text-[12px] text-muted">Server (30 days): {usage.data.requests} requests · {(usage.data.tokens / 1000).toFixed(0)}k tokens. Server-side limits also apply.</Text> : null}
-          <Text className="mt-2 text-[12px] leading-4 text-faint">Uses Anthropic’s API through your own backend with a separately billed API key. A Claude.ai subscription does not include API access.</Text>
-        </Card>
-      </Section>
-
       <Section title="Health integrations">
         <Card>
           {[['Apple Health', 'logo-apple'], ['Health Connect', 'logo-android'], ['Strava', 'bicycle-outline'], ['Garmin', 'watch-outline']].map(([n, i]) => (
@@ -221,7 +186,7 @@ export default function Settings() {
       </Section>
 
       <Text className="text-center text-[12px] leading-5 text-faint">
-        Trainer {Constants.expoConfig?.version ?? ''} · Coaching suggestions are not medical advice.{'\n'}Stop and seek professional care for pain, dizziness or chest symptoms.
+        Trainer {Constants.expoConfig?.version ?? ''} · Training suggestions are not medical advice.{'\n'}Stop and seek professional care for pain, dizziness or chest symptoms.
       </Text>
     </Screen>
   );

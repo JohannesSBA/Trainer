@@ -1,13 +1,14 @@
 import { router, useLocalSearchParams } from 'expo-router';
 import { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, Text, View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Text, View } from 'react-native';
 
 import { addDays, formatDayLabel, today } from '@/domain/dates';
 import { RUN_TITLE } from '@/domain/planner';
 import type { RunSource, RunType } from '@/domain/types';
 import { displayToKm, distLabel, estimateRunCalories, formatPace, parseClock } from '@/domain/units';
 import { useStore } from '@/state/store';
-import { Banner, Button, Chip, Field, IconButton, Row, Screen, Section, Segmented, Title, success, tap } from '@/ui/primitives';
+import { Banner, Button, Chip, Field, IconButton, Row, Screen, Section, Segmented, Title, success } from '@/ui/primitives';
+import { RpePicker } from '@/ui/RpePicker';
 import { C } from '@/ui/theme';
 
 export default function ManualRun() {
@@ -68,12 +69,8 @@ export default function ManualRun() {
         {valid ? <Banner tone="ok" text={`Average pace ${formatPace(sec / km, units)}`} /> : null}
         <Field label={`Elevation gain (${units === 'metric' ? 'm' : 'ft'}, optional)`} keyboardType="number-pad" value={elev} onChangeText={setElev} />
         <Text className="mb-2 text-[14px] font-medium text-muted">Perceived exertion (RPE)</Text>
-        <View className="mb-4 flex-row flex-wrap gap-2">
-          {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-            <Pressable key={n} onPress={() => { tap(); setRpe(n); }} accessibilityRole="button" accessibilityState={{ selected: rpe === n }} className={`h-11 w-11 items-center justify-center rounded-xl ${rpe === n ? 'bg-run' : 'bg-elevated'}`}>
-              <Text className={`font-bold ${rpe === n ? 'text-bg' : 'text-ink'}`}>{n}</Text>
-            </Pressable>
-          ))}
+        <View className="mb-4">
+          <RpePicker value={rpe} onChange={setRpe} color={C.run} />
         </View>
         <Field label="Notes" value={notes} onChangeText={setNotes} multiline placeholder="Optional" />
         <Button label="Save run" size="lg" variant="run" disabled={!valid} onPress={save} />

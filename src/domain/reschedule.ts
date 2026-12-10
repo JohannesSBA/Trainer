@@ -1,6 +1,6 @@
-// Deterministic rescheduling for missed sessions and blocked days. Produces the
-// same Proposal shape the AI uses, so both go through one approval flow.
-import type { PlanChange, Proposal } from './ai-schemas';
+// Rescheduling for missed sessions and blocked days. Produces a Proposal, so
+// every change goes through the same preview-and-approve flow.
+import type { PlanChange, Proposal } from './proposal';
 import { addDays, formatDayLabel, startOfWeek, weekDates } from './dates';
 import { isHard, isHardRun, isLegHeavy } from './guardrails';
 import type { ScheduledSession } from './types';
@@ -50,22 +50,20 @@ export interface RescheduleInput {
   includeMissed?: boolean;
 }
 
-export function proposeReschedule({ sessions, fromDate, blocked = [], includeMissed = true }: RescheduleInput): Proposal | undefined {
-  const weekStart = startOfWeek(fromDate);
+/** Moves/skips for one week. `fromDate` is the first day sessions may land on. */
+function rescheduleWeek(sessions: ScheduledSession[], weekStart: string, fromDate: string, blockedSet: Set<string>, includeMissed: boolean, today: string) {
   const days = weekDates(weekStart).filter((d) => d >= fromDate);
-  const blockedSet = new Set(blocked);
   const week = sessions.filter((s) => startOfWeek(s.date) === weekStart);
-
   const toPlace = week
     .filter((s) => s.status === 'planned' && s.kind !== 'rest' && s.kind !== 'mobility')
     .filter((s) => blockedSet.has(s.date) || (includeMissed && s.date < fromDate))
     .sort((a, b) => priority(a) - priority(b));
-  if (!toPlace.length) return undefined;
+  const changes: PlanChange[] = [];
+  const rationale: string[] = [];
+  if (!toPlace.length) return { changes, rationale };
 
   const placing = new Set(toPlace.map((s) => s.id));
   let working = week.filter((s) => !placing.has(s.id));
-  const changes: PlanChange[] = [];
-  const rationale: string[] = [];
   const freeDays = days.filter((d) => !blockedSet.has(d));
 
   for (const s of toPlace) {
@@ -83,16 +81,36 @@ export function proposeReschedule({ sessions, fromDate, blocked = [], includeMis
     if (best && bestCost <= threshold) {
       changes.push({ op: 'move', sessionId: s.id, toDate: best });
       working = [...working, { ...s, date: best }];
-      rationale.push(`${s.title} → ${formatDayLabel(best, fromDate)}${bestCost >= 3 ? ' (paired with an easy session to fit the week)' : ''}.`);
+      rationale.push(`${s.title} → ${formatDayLabel(best, today)}${bestCost >= 3 ? ' (paired with an easy session to fit the week)' : ''}.`);
     } else {
       changes.push({ op: 'skip', sessionId: s.id });
-      rationale.push(`${s.title} skipped — no slot left this week without stacking hard days.`);
+      rationale.push(`${s.title} skipped — no slot left that week without stacking hard days.`);
     }
   }
+  return { changes, rationale };
+}
+
+/**
+ * Rearrange sessions around blocked days (in any week from `fromDate` on) and,
+ * optionally, catch up this week's missed sessions. Sessions stay within their
+ * own week so weekly volume and spacing are preserved.
+ */
+export function proposeReschedule({ sessions, fromDate, blocked = [], includeMissed = true }: RescheduleInput): Proposal | undefined {
+  const blockedSet = new Set(blocked.filter((d) => d >= fromDate));
+  const weeks = new Set<string>([...blockedSet].map(startOfWeek));
+  if (includeMissed) weeks.add(startOfWeek(fromDate));
+  const changes: PlanChange[] = [];
+  const rationale: string[] = [];
+  for (const ws of [...weeks].sort()) {
+    const r = rescheduleWeek(sessions, ws, ws > fromDate ? ws : fromDate, blockedSet, includeMissed && ws === startOfWeek(fromDate), fromDate);
+    changes.push(...r.changes);
+    rationale.push(...r.rationale);
+  }
+  if (!changes.length) return undefined;
 
   const moved = changes.filter((c) => c.op === 'move').length;
   return {
-    title: blocked.length ? 'Rearranged around your unavailable days' : 'Catch up on missed sessions',
+    title: blockedSet.size ? 'Rearranged around your unavailable days' : 'Catch up on missed sessions',
     summary: `${moved} session${moved === 1 ? '' : 's'} moved, ${changes.length - moved} skipped. Hard days stay separated and long runs are protected first.`,
     rationale,
     changes,

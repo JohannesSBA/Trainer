@@ -108,16 +108,19 @@ export function elevationGainM(points: RoutePoint[]): number | undefined {
   return Math.round(gain);
 }
 
-/** Current pace from the last ~200 m of the track (sec/km). */
+/**
+ * Current pace (sec/km) over the most recent ~150 m, or over the last 20 s
+ * when fewer metres are available, so it appears within the first minute.
+ */
 export function currentPace(points: RoutePoint[]): number | undefined {
-  const { points: pts, meters } = filterTrack(points.slice(-40));
+  const { points: pts, meters } = filterTrack(points.slice(-300));
+  if (pts.length < 2) return undefined;
+  const last = pts[pts.length - 1].t;
   let m = 0;
   for (let i = pts.length - 1; i > 0; i--) {
     m += meters[i];
-    if (m >= 200) {
-      const sec = (pts[pts.length - 1].t - pts[i - 1].t) / 1000;
-      return sec / (m / 1000);
-    }
+    const sec = (last - pts[i - 1].t) / 1000;
+    if (m >= 150 || (sec >= 20 && m >= 30)) return sec / (m / 1000);
   }
   return undefined;
 }

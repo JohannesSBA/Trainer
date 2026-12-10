@@ -1,7 +1,7 @@
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useEffect, useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, Text, TextInput, View } from 'react-native';
+import { Alert, Platform, ScrollView, Text, TextInput, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { RUN_TITLE } from '@/domain/planner';
@@ -10,7 +10,8 @@ import { estimateRunCalories, formatDistance, formatDuration, formatPace, kmToDi
 import { cancelTracking, livePace, movingSeconds, pauseTracking, reattachIfNeeded, resumeTracking, startTracking, stopTracking, useRunTracker, type RunSummary } from '@/features/run-tracker';
 import { useStore } from '@/state/store';
 import { RouteMap } from '@/ui/RouteMap';
-import { Banner, Button, Chip, IconButton, Row, success, tap } from '@/ui/primitives';
+import { Banner, Button, Chip, IconButton, Row, success } from '@/ui/primitives';
+import { RpePicker } from '@/ui/RpePicker';
 import { C } from '@/ui/theme';
 
 /** Current time, refreshed every second while active. */
@@ -179,12 +180,8 @@ function PostRun({ summary, units, onDone }: { summary: RunSummary; units: 'metr
         <RouteMap points={summary.route} height={200} />
         {summary.distanceKm < 0.1 ? <Banner tone="warn" text="Very little distance was recorded. If GPS dropped out, you can save and edit, or log it manually." /> : null}
         <Text className="mb-2 mt-5 text-[15px] font-medium text-ink">How hard did it feel? (RPE 1–10)</Text>
-        <View className="flex-row flex-wrap gap-2">
-          {[2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => (
-            <Pressable key={n} onPress={() => { tap(); setRpe(n); }} accessibilityRole="button" accessibilityState={{ selected: rpe === n }} className={`h-11 w-11 items-center justify-center rounded-xl ${rpe === n ? 'bg-run' : 'bg-elevated'}`}>
-              <Text className={`font-bold ${rpe === n ? 'text-bg' : 'text-ink'}`}>{n}</Text>
-            </Pressable>
-          ))}
+        <View>
+          <RpePicker value={rpe} onChange={setRpe} color={C.run} />
         </View>
         <TextInput value={notes} onChangeText={setNotes} placeholder="Notes — how did it go?" placeholderTextColor={C.faint} multiline className="mt-4 min-h-[80px] rounded-2xl border border-line bg-elevated p-4 text-[15px] text-ink" />
         <View className="mt-6 gap-2.5">

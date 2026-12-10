@@ -59,7 +59,7 @@ export default function CheckIn() {
               </Pressable>
             ))}
           </View>
-          {painSev >= 7 ? <View className="mt-3"><Banner tone="danger" text="Significant pain is a reason to stop and get assessed by a doctor or physiotherapist. Your coach won’t program hard sessions through it." /></View> : null}
+          {painSev >= 7 ? <View className="mt-3"><Banner tone="danger" text="Significant pain is a reason to stop and get assessed by a doctor or physiotherapist. Your plan will steer around it." /></View> : null}
         </View>
       ) : null}
       <Field label="Notes" value={notes} onChangeText={setNotes} placeholder="Optional" multiline />

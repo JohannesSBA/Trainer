@@ -48,7 +48,7 @@ create table public.training_plans (
   name text not null,
   block_start date not null,
   weeks int not null default 4 check (weeks between 1 and 26),
-  source text not null default 'deterministic' check (source in ('deterministic','ai','manual')),
+  source text not null default 'deterministic' check (source in ('deterministic','manual')),
   status text not null default 'active' check (status in ('active','completed','archived')),
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
@@ -62,7 +62,7 @@ create table public.scheduled_sessions (
   kind text not null check (kind in ('strength','run','rest','mobility')),
   title text not null,
   status text not null default 'planned' check (status in ('planned','completed','skipped','partial')),
-  source text not null default 'manual' check (source in ('deterministic','ai','manual')),
+  source text not null default 'manual' check (source in ('deterministic','manual')),
   strength jsonb,                   -- { focus, exercises: PlannedExercise[] }
   run jsonb,                        -- RunPrescription
   notes text,
@@ -211,31 +211,11 @@ create table public.personal_records (
   primary key (user_id, key)
 );
 
--- ── AI ────────────────────────────────────────────────────────────────────
-create table public.ai_conversations (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  title text,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
-);
-
-create table public.ai_messages (
+-- ── plan suggestions ──────────────────────────────────────────────────────
+-- Planner/rescheduler proposals and the user's approve/reject decision.
+create table public.plan_suggestions (
   id uuid primary key,
   user_id uuid not null references auth.users(id) on delete cascade,
-  conversation_id uuid references public.ai_conversations(id) on delete cascade,
-  role text not null check (role in ('user','assistant')),
-  content text not null,
-  recommendation_id uuid,
-  created_at timestamptz not null default now()
-);
-create index ai_messages_user_created on public.ai_messages (user_id, created_at);
-
-create table public.ai_recommendations (
-  id uuid primary key,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  conversation_id uuid references public.ai_conversations(id) on delete set null,
-  source text not null check (source in ('ai','deterministic')),
   status text not null default 'pending' check (status in ('pending','approved','rejected')),
   proposal jsonb not null,
   warnings jsonb not null default '[]',
@@ -243,27 +223,6 @@ create table public.ai_recommendations (
   created_at timestamptz not null default now(),
   decided_at timestamptz,
   updated_at timestamptz not null default now()
-);
-
--- Server-only: written by Edge Functions with the service role.
-create table public.ai_usage (
-  id bigint generated always as identity primary key,
-  user_id uuid not null references auth.users(id) on delete cascade,
-  endpoint text not null,
-  model text not null,
-  input_tokens int not null default 0,
-  output_tokens int not null default 0,
-  cached boolean not null default false,
-  created_at timestamptz not null default now()
-);
-create index ai_usage_user_created on public.ai_usage (user_id, created_at desc);
-
-create table public.ai_cache (
-  user_id uuid not null references auth.users(id) on delete cascade,
-  key text not null,
-  response jsonb not null,
-  created_at timestamptz not null default now(),
-  primary key (user_id, key)
 );
 
 -- ── integrations (future: Apple Health, Health Connect, Strava, Garmin) ───
@@ -284,7 +243,7 @@ declare t text;
 begin
   foreach t in array array['profiles','fitness_profiles','training_goals','training_plans','scheduled_sessions',
     'workout_templates','workout_sessions','running_sessions','recovery_feedback','personal_records',
-    'ai_conversations','ai_recommendations']
+    'plan_suggestions']
   loop
     execute format('create trigger %I_touch before update on public.%I for each row execute function public.touch_updated_at()', t, t);
   end loop;
@@ -296,7 +255,7 @@ declare t text;
 begin
   foreach t in array array['fitness_profiles','training_goals','training_plans','scheduled_sessions',
     'workout_templates','workout_sessions','workout_exercises','exercise_sets','running_sessions','route_points',
-    'recovery_feedback','personal_records','ai_conversations','ai_messages','ai_recommendations','integrations']
+    'recovery_feedback','personal_records','plan_suggestions','integrations']
   loop
     execute format('alter table public.%I enable row level security', t);
     execute format('create policy "own rows" on public.%I for all to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()))', t);
@@ -316,12 +275,6 @@ create policy "update own exercises" on public.exercises for update to authentic
   using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 create policy "delete own exercises" on public.exercises for delete to authenticated
   using (user_id = (select auth.uid()));
-
--- Users may read their own usage; only the service role writes it.
-alter table public.ai_usage enable row level security;
-create policy "read own usage" on public.ai_usage for select to authenticated using (user_id = (select auth.uid()));
-
-alter table public.ai_cache enable row level security; -- no client policies: service role only
 
 -- ── new-user bootstrap ────────────────────────────────────────────────────
 create or replace function public.handle_new_user() returns trigger

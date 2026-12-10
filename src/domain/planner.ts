@@ -1,12 +1,13 @@
-// Deterministic planner — the no-API-key fallback and the baseline the AI
-// planner is measured against. Produces one week of sessions from the profile,
-// recent history, and the explicit guardrails.
+// Weekly planner. Produces one week of sessions from the profile, recent
+// history, reported pain and the explicit guardrails.
 import { diffDays, weekDates, WEEKDAY_LONG } from './dates';
 import { EXERCISES, isAvailable } from './exercises';
 import { baselineWeeklyKm, reviewPlan, weeklyKmCap, type GuardrailContext, type Warning } from './guardrails';
 import { uuid, nowIso } from './id';
 import { estimate5kPace, paceZone } from './pace';
+import { adaptPlanForPain } from './pain';
 import { lastPerformance, recommendLoad } from './progression';
+import { formatDistance } from './units';
 import type {
   Exercise,
   FitnessProfile,
@@ -168,25 +169,27 @@ export function buildRun(type: RunType, distanceKm: number, profile: FitnessProf
   const [fast, slow] = paceZone(p5, type);
   const d = Math.max(2, Math.round(distanceKm * 10) / 10);
   const easy = paceZone(p5, 'easy');
+  // Distances in instructions follow the user's units (e.g. "0.9 mi easy").
+  const u = (km: number) => formatDistance(km, profile.units, 1);
   const base: RunPrescription = { runType: type, distanceKm: d, paceMinSecPerKm: fast, paceMaxSecPerKm: slow, structure: [], purpose: '' };
   switch (type) {
     case 'easy':
-      return { ...base, structure: [`${d} km continuous at conversational effort`], purpose: 'Build aerobic base with low fatigue.' };
+      return { ...base, structure: [`${u(d)} continuous at conversational effort`], purpose: 'Build aerobic base with low fatigue.' };
     case 'recovery':
-      return { ...base, structure: [`${d} km very relaxed`], purpose: 'Promote blood flow and recovery without adding stress.' };
+      return { ...base, structure: [`${u(d)} very relaxed`], purpose: 'Promote blood flow and recovery without adding stress.' };
     case 'long':
       return {
         ...base,
-        structure: [`${d} km steady, the final 10% may drift toward the faster end`],
+        structure: [`${u(d)} steady, the final 10% may drift toward the faster end`],
         purpose: 'Extend endurance and durability; the cornerstone of the week.',
       };
     case 'tempo': {
       const core = Math.max(1.5, Math.round((d - 3) * 10) / 10);
       return {
         ...base,
-        warmup: '1.5 km easy + 4 × 20 s strides',
-        cooldown: '1.5 km easy',
-        structure: [`${core} km at tempo (comfortably hard, ~RPE 7)`],
+        warmup: `${u(1.5)} easy + 4 × 20 s strides`,
+        cooldown: `${u(1.5)} easy`,
+        structure: [`${u(core)} at tempo (comfortably hard, ~RPE 7)`],
         purpose: 'Raise lactate threshold so faster paces feel sustainable.',
       };
     }
@@ -194,8 +197,8 @@ export function buildRun(type: RunType, distanceKm: number, profile: FitnessProf
       const reps = Math.max(4, Math.min(8, Math.round(d - 3)));
       return {
         ...base,
-        warmup: '2 km easy + drills',
-        cooldown: '1.5 km easy',
+        warmup: `${u(2)} easy + drills`,
+        cooldown: `${u(1.5)} easy`,
         structure: [`${reps} × 800 m at 5K effort`, `400 m easy jog between (≈ ${Math.round(easy[1] * 0.4 / 60)} min)`],
         purpose: 'Improve VO₂max and running economy at speed.',
       };
@@ -203,17 +206,17 @@ export function buildRun(type: RunType, distanceKm: number, profile: FitnessProf
     case 'hills':
       return {
         ...base,
-        warmup: '2 km easy',
-        cooldown: '1.5 km easy',
+        warmup: `${u(2)} easy`,
+        cooldown: `${u(1.5)} easy`,
         structure: ['6–8 × 60 s uphill at hard effort', 'Walk/jog down to recover'],
         purpose: 'Build strength and power with lower impact than flat speed work.',
       };
     case 'race':
       return {
         ...base,
-        warmup: '2 km easy + strides',
-        cooldown: '1.5 km easy',
-        structure: [`3 × ${Math.max(1, Math.round((d - 3.5) / 3 * 10) / 10)} km at goal race pace`, '2 min easy between'],
+        warmup: `${u(2)} easy + strides`,
+        cooldown: `${u(1.5)} easy`,
+        structure: [`3 × ${u(Math.max(1, (d - 3.5) / 3))} at goal race pace`, '2 min easy between'],
         purpose: 'Rehearse goal pace and race rhythm.',
       };
   }
@@ -267,6 +270,7 @@ export function buildWeekPlan(
 ): WeekPlanResult {
   const deload = (opts.weekIndex ?? 0) % 4 === 3;
   const rationale: string[] = [];
+  const fmtDist = (km: number) => formatDistance(km, profile.units, 1);
   const dates = weekDates(weekStart);
 
   let liftDays = profile.liftDays.length ? [...profile.liftDays] : [];
@@ -294,8 +298,8 @@ export function buildWeekPlan(
   if (runDays.length) {
     rationale.push(
       deload
-        ? `Deload week: running drops to ~${targetKm.toFixed(1)} km (75% of your ${baseline.toFixed(1)} km base) and lifting volume is reduced.`
-        : `Running target ${targetKm.toFixed(1)} km — about 5% above your recent ${baseline.toFixed(1)} km base, under the ${cap.toFixed(1)} km cap.`,
+        ? `Deload week: running drops to ~${fmtDist(targetKm)} (75% of your ${fmtDist(baseline)} base) and lifting volume is reduced.`
+        : `Running target ${fmtDist(targetKm)} — about 5% above your recent ${fmtDist(baseline)} base, under the ${fmtDist(cap)} cap.`,
     );
   }
 
@@ -391,7 +395,10 @@ export function buildWeekPlan(
   if (liftDays.length) rationale.push(`${focusSeq.length} lifting days using a ${[...new Set(focusSeq)].map((f) => FOCUS_TITLE[f]).join(' / ')} rotation, ordered to keep leg days away from hard runs.`);
   if (profile.raceGoal) rationale.push(`Quality runs are tuned toward your ${profile.raceGoal.name}.`);
 
-  const reviewed = reviewPlan(sessions, { ...ctx, profile });
+  // Reported pain overrides the normal week: lighten or swap affected sessions.
+  const adapted = adaptPlanForPain(sessions, { ...ctx, profile });
+  if (adapted.note) rationale.unshift(adapted.note);
+  const reviewed = reviewPlan(adapted.sessions, { ...ctx, profile });
   return { sessions: reviewed.sessions, warnings: reviewed.warnings, targetKm, deload, rationale };
 }
 

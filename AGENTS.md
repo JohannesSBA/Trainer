@@ -43,8 +43,9 @@ Docs: https://docs.expo.dev/eas/index.md
 ## Trainer project conventions
 
 - Domain logic lives in `src/domain` as pure TypeScript (no React Native imports) and must stay unit-tested. UI never re-implements planning or guardrail rules.
-- All plan mutations from AI or the planner go through `Proposal` → `previewProposal` → `approveRecommendation`. Never write AI output straight into the store.
-- After editing `src/domain/ai-schemas.ts`, run `npm run sync:shared` (the Edge Function keeps a copy).
+- Suggested plan changes (rescheduling, pain adjustments) go through `Proposal` → `previewProposal` → `approveRecommendation`; the user approves before anything is saved.
+- There is no AI or network service in the app. Supabase is optional and only used for backup/sync.
+- User edits (moves, edited sessions) set `source: 'manual'` so "Regenerate week" keeps them.
 - Dates in the plan are local `YYYY-MM-DD`. Never `slice(0, 10)` an ISO timestamp — use `localDate()`.
 - Zustand selectors must return stable references (select raw arrays, derive outside the selector).
 - NativeWind `className` is not applied to `Animated.*` components — use `style` there.

@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 
-jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
-
 import { addDays, startOfWeek, today } from '@/domain/dates';
 import { proposeReschedule } from '@/domain/reschedule';
 import { DEFAULT_DRAFT } from '@/features/profile-form';
 
 import { buildDemoData } from '../seed';
 import { useStore } from '../store';
+
+// Hoisted above the imports by babel-jest.
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+jest.mock('@react-native-async-storage/async-storage', () => require('@react-native-async-storage/async-storage/jest/async-storage-mock'));
 
 const st = () => useStore.getState();
 
@@ -71,7 +73,7 @@ describe('store', () => {
     const blocked = [...new Set(future.map((s) => s.date))].slice(0, 2);
     const p = proposeReschedule({ sessions: st().sessions, fromDate: today(), blocked, includeMissed: false });
     if (!p) return; // no sessions this week to move (e.g. run on a Sunday)
-    const rec = st().addRecommendation(p, 'deterministic');
+    const rec = st().addRecommendation(p);
     const res = st().approveRecommendation(rec.id, [0]);
     expect(res.errors).toEqual([]);
     expect(st().recommendations.find((r) => r.id === rec.id)!.status).toBe('approved');
@@ -93,6 +95,28 @@ describe('store', () => {
     st().ackOutbox(st().outbox);
     st().mergeRemote({ sessions: [{ ...s, title: 'Remote', updatedAt: '2999-01-01T00:00:00Z' }] }, new Date().toISOString());
     expect(st().sessions.find((x) => x.id === s.id)!.title).toBe('Remote');
+  });
+
+  it('regenerating keeps a moved session and does not duplicate it', () => {
+    st().completeOnboarding({ ...DEFAULT_DRAFT, name: 'T', liftDays: [0, 2, 4], runDays: [1, 3, 5] });
+    const next = addDays(startOfWeek(today()), 7);
+    const run = st().sessions.find((s) => s.kind === 'run' && s.date >= next && s.run?.runType !== 'long')!;
+    const target = addDays(run.date, 1);
+    st().moveSession(run.id, target);
+    st().regenerateWeek(next);
+    const same = st().sessions.filter((s) => s.date >= next && s.date <= addDays(next, 6) && s.kind === 'run' && s.run?.runType === run.run?.runType);
+    expect(same).toHaveLength(1);
+    expect(same[0].id).toBe(run.id);
+    expect(same[0].date).toBe(target);
+  });
+
+  it('migrates v1 state that still has AI coach fields', async () => {
+    const migrate = (useStore.persist.getOptions().migrate)!;
+    const out = (await migrate({ messages: [{}], ai: {}, aiUsage: [], reviews: [], outbox: [{ table: 'ai_messages', id: 'm', op: 'upsert', at: '' }, { table: 'ai_recommendations', id: 'r', op: 'upsert', at: '' }], recommendations: [{ id: 'r', source: 'ai', status: 'pending', proposal: {}, warnings: [], createdAt: '' }] }, 1)) as unknown as Record<string, unknown>;
+    expect(out.messages).toBeUndefined();
+    expect(out.ai).toBeUndefined();
+    expect(out.outbox).toEqual([{ table: 'plan_suggestions', id: 'r', op: 'upsert', at: '' }]);
+    expect((out.recommendations as Record<string, unknown>[])[0].source).toBeUndefined();
   });
 
   it('demo data is internally consistent', () => {

@@ -1,11 +1,11 @@
-// Review screen for any plan change proposal (AI or deterministic).
+// Review screen for a plan change proposal from the planner or rescheduler.
 // Nothing is saved until the user approves; individual changes can be unticked.
 import { Ionicons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import { useMemo, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 
-import type { PlanChange } from '@/domain/ai-schemas';
+import type { PlanChange } from '@/domain/proposal';
 import { previewProposal } from '@/domain/changes';
 import { formatDayLabel } from '@/domain/dates';
 import type { ScheduledSession } from '@/domain/types';
@@ -25,9 +25,9 @@ function describeChange(c: PlanChange, byId: Map<string, ScheduledSession>, unit
     case 'delete':
       return { icon: 'trash-outline' as const, color: C.danger, title: `Remove ${name}`, sub: cur ? formatDayLabel(cur.date) : '' };
     case 'replace':
-      return { icon: 'create-outline' as const, color: C.warn, title: `${name} → ${c.session.title}`, sub: `${formatDayLabel(c.session.date)} · ${sessionSubtitle({ ...c.session, id: '', status: 'planned', source: 'ai', updatedAt: '', run: c.session.run }, units)}` };
+      return { icon: 'create-outline' as const, color: C.warn, title: `${name} → ${c.session.title}`, sub: `${formatDayLabel(c.session.date)} · ${sessionSubtitle({ ...c.session, id: '', status: 'planned', source: 'deterministic', updatedAt: '', run: c.session.run }, units)}` };
     case 'create':
-      return { icon: 'add-circle-outline' as const, color: C.ok, title: `Add ${c.session.title}`, sub: `${formatDayLabel(c.session.date)} · ${sessionSubtitle({ ...c.session, id: '', status: 'planned', source: 'ai', updatedAt: '', run: c.session.run }, units)}` };
+      return { icon: 'add-circle-outline' as const, color: C.ok, title: `Add ${c.session.title}`, sub: `${formatDayLabel(c.session.date)} · ${sessionSubtitle({ ...c.session, id: '', status: 'planned', source: 'deterministic', updatedAt: '', run: c.session.run }, units)}` };
   }
 }
 
@@ -43,7 +43,7 @@ export default function ProposalReview() {
   const preview = useMemo(() => {
     if (!rec) return undefined;
     const st = useStore.getState();
-    return previewProposal(sessions, rec.proposal, guardCtx(st), excluded, rec.source === 'ai' ? 'ai' : 'deterministic');
+    return previewProposal(sessions, rec.proposal, guardCtx(st), excluded);
   }, [rec, sessions, excluded]);
 
   if (!rec || !preview) {
@@ -61,8 +61,8 @@ export default function ProposalReview() {
     <Screen edges={['top', 'bottom']}>
       <Row className="mb-2 mt-2 justify-between">
         <View style={{ backgroundColor: `${C.accent}1F` }} className="flex-row items-center gap-1.5 rounded-full px-3 py-1.5">
-          <Ionicons name={rec.source === 'ai' ? 'sparkles' : 'git-branch-outline'} size={14} color={C.accent} />
-          <Text className="text-[12px] font-semibold text-accent">{rec.source === 'ai' ? 'AI coach suggestion' : 'Planner suggestion'}</Text>
+          <Ionicons name="git-branch-outline" size={14} color={C.accent} />
+          <Text className="text-[12px] font-semibold text-accent">Planner suggestion</Text>
         </View>
         <IconButton icon="close" label="Close" onPress={() => router.back()} />
       </Row>

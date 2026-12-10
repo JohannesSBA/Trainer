@@ -85,18 +85,9 @@ async function pushOne(item: OutboxItem, user: string) {
       if (e) await check(sb.from('exercises').upsert(M.exerciseToRow(e, user)));
       return;
     }
-    case 'ai_recommendations': {
+    case 'plan_suggestions': {
       const r = s.recommendations.find((v) => v.id === item.id);
-      if (r) await check(sb.from('ai_recommendations').upsert(M.recommendationToRow(r, user)));
-      return;
-    }
-    case 'ai_messages': {
-      const m = s.messages.find((v) => v.id === item.id);
-      if (m && !m.error) {
-        await check(
-          sb.from('ai_messages').upsert({ id: m.id, user_id: user, role: m.role, content: m.text, recommendation_id: m.recommendationId ?? null, created_at: m.createdAt }),
-        );
-      }
+      if (r) await check(sb.from('plan_suggestions').upsert(M.recommendationToRow(r, user)));
       return;
     }
   }
@@ -114,7 +105,7 @@ async function pull(since: string | undefined) {
     changed<Record<string, unknown>>('running_sessions'),
     changed<Record<string, unknown>>('recovery_feedback'),
     changed<Record<string, unknown>>('workout_templates'),
-    changed<Record<string, unknown>>('ai_recommendations'),
+    changed<Record<string, unknown>>('plan_suggestions'),
   ]);
   const custom = since ? [] : await check<Record<string, unknown>[]>(sb.from('exercises').select('*').not('user_id', 'is', null) as never);
 
@@ -165,7 +156,7 @@ export function syncNow(): Promise<SyncResult> {
     let pushed = 0;
     try {
       // Parents before children (sessions before workouts/runs that reference them).
-      const order: SyncTable[] = ['fitness_profiles', 'exercises', 'scheduled_sessions', 'workout_templates', 'workout_sessions', 'running_sessions', 'recovery_feedback', 'ai_recommendations', 'ai_messages'];
+      const order: SyncTable[] = ['fitness_profiles', 'exercises', 'scheduled_sessions', 'workout_templates', 'workout_sessions', 'running_sessions', 'recovery_feedback', 'plan_suggestions'];
       items.sort((a, b) => order.indexOf(a.table) - order.indexOf(b.table));
       for (const item of items) {
         await pushOne(item, user);

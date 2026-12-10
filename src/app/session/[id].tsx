@@ -72,7 +72,7 @@ export default function SessionDetail() {
           {editable && s.run.distanceKm ? (
             <View className="mt-3">
               <Text className="mb-2 text-[13px] text-muted">Adjust distance</Text>
-              <Stepper label="distance" value={Math.round(kmToDisplay(s.run.distanceKm, units) * 2) / 2} step={0.5} min={1} max={42} format={(v) => `${v} ${units === 'metric' ? 'km' : 'mi'}`} onChange={(v) => updateSession(s.id, { run: { ...s.run!, distanceKm: displayToKm(v, units) } })} />
+              <Stepper label="distance" value={Math.round(kmToDisplay(s.run.distanceKm, units) * 10) / 10} step={0.5} min={1} max={42} format={(v) => `${v} ${units === 'metric' ? 'km' : 'mi'}`} onChange={(v) => updateSession(s.id, { run: { ...s.run!, distanceKm: displayToKm(v, units) } })} />
             </View>
           ) : null}
         </Section>

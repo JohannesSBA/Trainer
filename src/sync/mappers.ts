@@ -258,7 +258,6 @@ export const profileToRow = (p: FitnessProfile, uid: string): Row => ({
 export const recommendationToRow = (r: Recommendation, uid: string): Row => ({
   id: r.id,
   user_id: uid,
-  source: r.source,
   status: r.status,
   proposal: r.proposal,
   warnings: r.warnings,
@@ -269,7 +268,6 @@ export const recommendationToRow = (r: Recommendation, uid: string): Row => ({
 
 export const rowToRecommendation = (r: Row): Recommendation => ({
   id: r.id as string,
-  source: r.source as Recommendation['source'],
   status: r.status as Recommendation['status'],
   proposal: r.proposal as Recommendation['proposal'],
   warnings: (r.warnings as Recommendation['warnings']) ?? [],

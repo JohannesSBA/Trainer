@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { create } from 'zustand';
 import { createJSONStorage, persist } from 'zustand/middleware';
 
-import type { Proposal } from '@/domain/ai-schemas';
+import type { Proposal } from '@/domain/proposal';
 import { previewProposal, sanitizeProposal, type Recommendation } from '@/domain/changes';
 import { addDays, startOfWeek, today } from '@/domain/dates';
 import type { Warning } from '@/domain/guardrails';
@@ -33,24 +33,13 @@ export type SyncTable =
   | 'recovery_feedback'
   | 'workout_templates'
   | 'exercises'
-  | 'ai_recommendations'
-  | 'ai_messages';
+  | 'plan_suggestions';
 
 export interface OutboxItem {
   table: SyncTable;
   id: string;
   op: 'upsert' | 'delete';
   at: string;
-}
-
-export interface CoachMessage {
-  id: string;
-  role: 'user' | 'assistant';
-  text: string;
-  recommendationId?: string;
-  error?: boolean;
-  safetyConcern?: boolean;
-  createdAt: string;
 }
 
 export interface NotificationPrefs {
@@ -63,47 +52,22 @@ export interface NotificationPrefs {
   planChanges: boolean;
 }
 
-export interface AiPrefs {
-  enabled: boolean;
-  dailyRequestLimit: number;
-  monthlyTokenBudget: number;
-}
-
-export interface AiUsageDay {
-  date: string;
-  requests: number;
-  inputTokens: number;
-  outputTokens: number;
-}
-
-export interface WeeklyReviewEntry {
-  weekStart: string;
-  headline: string;
-  improved: string[];
-  attention: string[];
-  nextWeek: string[];
-  source: 'ai' | 'deterministic';
-  createdAt: string;
-}
-
 interface State {
   onboarded: boolean;
   demo: boolean;
   profile?: FitnessProfile;
   blockStart?: string;
+  /** Local date the user started (onboarding or demo start). */
+  startedOn?: string;
   sessions: ScheduledSession[];
   workouts: WorkoutSession[];
   runs: RunSession[];
   recovery: RecoveryFeedback[];
   templates: WorkoutTemplate[];
   customExercises: Exercise[];
-  messages: CoachMessage[];
   recommendations: Recommendation[];
-  reviews: WeeklyReviewEntry[];
   activeWorkoutId?: string;
   notifications: NotificationPrefs;
-  ai: AiPrefs;
-  aiUsage: AiUsageDay[];
   outbox: OutboxItem[];
   lastPulledAt?: string;
   lastSyncedAt?: string;
@@ -143,17 +107,12 @@ interface Actions {
   deleteRun: (id: string) => void;
   // Recovery
   saveRecovery: (r: Omit<RecoveryFeedback, 'id' | 'updatedAt'>) => void;
-  // Coach
-  addMessage: (m: Omit<CoachMessage, 'id' | 'createdAt'>) => string;
-  clearConversation: () => void;
-  addRecommendation: (p: Proposal, source: Recommendation['source']) => Recommendation;
+  // Plan suggestions (always previewed and approved by the user)
+  addRecommendation: (p: Proposal) => Recommendation;
   approveRecommendation: (id: string, excluded?: number[]) => { errors: string[] };
   rejectRecommendation: (id: string) => void;
-  saveReview: (r: WeeklyReviewEntry) => void;
-  // Settings & usage
+  // Settings
   setNotifications: (patch: Partial<NotificationPrefs>) => void;
-  setAi: (patch: Partial<AiPrefs>) => void;
-  recordAiUsage: (inputTokens: number, outputTokens: number) => void;
   // Sync & data
   enqueue: (table: SyncTable, id: string, op?: OutboxItem['op']) => void;
   ackOutbox: (items: OutboxItem[]) => void;
@@ -174,17 +133,32 @@ const initial: State = {
   recovery: [],
   templates: [],
   customExercises: [],
-  messages: [],
   recommendations: [],
-  reviews: [],
   notifications: { enabled: false, dailyWorkout: true, dailyTime: '07:30', runReminder: true, missedNudge: false, weeklyReview: true, planChanges: true },
-  ai: { enabled: true, dailyRequestLimit: 40, monthlyTokenBudget: 1_500_000 },
-  aiUsage: [],
   outbox: [],
 };
 
 const sortByDate = (a: ScheduledSession, b: ScheduledSession) => a.date.localeCompare(b.date) || kindOrder(a) - kindOrder(b);
 const kindOrder = (s: ScheduledSession) => ({ strength: 0, run: 1, mobility: 2, rest: 3 })[s.kind];
+
+const signature = (x: ScheduledSession) => `${x.kind}:${x.run?.runType ?? x.strength?.focus ?? ''}`;
+
+/**
+ * Drop generated sessions that a kept session already covers: the same kind of
+ * session on the same day, or one the user moved elsewhere in the week (so a
+ * rebuild never schedules a second copy of a session you moved or edited).
+ * Rest markers are dropped on days that already have a kept session.
+ */
+export function dedupeAgainstKept(generated: ScheduledSession[], kept: ScheduledSession[]): ScheduledSession[] {
+  const pool = [...generated];
+  const keptDays = new Set(kept.map((k) => k.date));
+  for (const k of kept) {
+    let i = pool.findIndex((g) => g.date === k.date && signature(g) === signature(k));
+    if (i < 0 && k.source === 'manual') i = pool.findIndex((g) => signature(g) === signature(k));
+    if (i >= 0) pool.splice(i, 1);
+  }
+  return pool.filter((g) => !(g.kind === 'rest' && keptDays.has(g.date)));
+}
 
 /** Guardrail context from current state. */
 export function guardCtx(s: State, date = today()) {
@@ -221,8 +195,8 @@ export const useStore = create<Store>()(
         const inWeek = (x: ScheduledSession) => x.date >= weekStart && x.date <= addDays(weekStart, 6);
         const replaceable = (x: ScheduledSession) => inWeek(x) && x.date >= cutoff && x.status === 'planned' && x.source !== 'manual';
         const removed = s.sessions.filter(replaceable);
-        const keptDates = new Set(s.sessions.filter((x) => inWeek(x) && !replaceable(x) && x.kind !== 'rest').map((x) => x.date));
-        const added = result.sessions.filter((x) => x.date >= cutoff && !keptDates.has(x.date));
+        const kept = s.sessions.filter((x) => inWeek(x) && !replaceable(x) && x.kind !== 'rest');
+        const added = dedupeAgainstKept(result.sessions.filter((x) => x.date >= cutoff), kept);
         set({ sessions: [...s.sessions.filter((x) => !replaceable(x)), ...added].sort(sortByDate), blockStart });
         removed.forEach((x) => enqueue('scheduled_sessions', x.id, 'delete'));
         added.forEach((x) => enqueue('scheduled_sessions', x.id));
@@ -241,7 +215,7 @@ export const useStore = create<Store>()(
 
         completeOnboarding: (p) => {
           const ws = startOfWeek(today());
-          set({ profile: p, onboarded: true, blockStart: get().blockStart ?? ws });
+          set({ profile: p, onboarded: true, blockStart: get().blockStart ?? ws, startedOn: get().startedOn ?? today() });
           enqueue('fitness_profiles', 'me');
           planWeek(ws, today());
           planWeek(addDays(ws, 7));
@@ -268,7 +242,7 @@ export const useStore = create<Store>()(
             // Drop an auto rest marker on the destination day.
             const sessions = s.sessions
               .filter((x) => !(moving && moving.kind !== 'rest' && x.kind === 'rest' && x.date === toDate && x.source !== 'manual'))
-              .map((x) => (x.id === id ? { ...x, date: toDate, updatedAt: nowIso() } : x));
+              .map((x) => (x.id === id ? { ...x, date: toDate, source: 'manual' as const, updatedAt: nowIso() } : x));
             return { sessions: sessions.sort(sortByDate) };
           });
           enqueue('scheduled_sessions', id);
@@ -454,20 +428,13 @@ export const useStore = create<Store>()(
           enqueue('recovery_feedback', id);
         },
 
-        addMessage: (m) => {
-          const id = uuid();
-          set((s) => ({ messages: [...s.messages, { ...m, id, createdAt: nowIso() }].slice(-200) }));
-          enqueue('ai_messages', id);
-          return id;
-        },
-        clearConversation: () => set({ messages: [] }),
-        addRecommendation: (p, source) => {
+        addRecommendation: (p) => {
           const s = get();
           const { proposal, warnings: w1 } = sanitizeProposal(p, s.customExercises.map((e) => e.id));
-          const preview = previewProposal(s.sessions, proposal, guardCtx(s), [], source === 'ai' ? 'ai' : 'deterministic');
-          const rec: Recommendation = { id: uuid(), createdAt: nowIso(), source, status: 'pending', proposal, warnings: [...w1, ...preview.warnings] };
+          const preview = previewProposal(s.sessions, proposal, guardCtx(s), []);
+          const rec: Recommendation = { id: uuid(), createdAt: nowIso(), status: 'pending', proposal, warnings: [...w1, ...preview.warnings] };
           set((st) => ({ recommendations: [rec, ...st.recommendations].slice(0, 100) }));
-          enqueue('ai_recommendations', rec.id);
+          enqueue('plan_suggestions', rec.id);
           return rec;
         },
         approveRecommendation: (id, excluded = []) => {
@@ -475,7 +442,7 @@ export const useStore = create<Store>()(
           const rec = s.recommendations.find((r) => r.id === id);
           if (!rec || rec.status !== 'pending') return { errors: ['This suggestion is no longer pending.'] };
           const before = new Map(s.sessions.map((x) => [x.id, x]));
-          const preview = previewProposal(s.sessions, rec.proposal, guardCtx(s), excluded, rec.source === 'ai' ? 'ai' : 'deterministic');
+          const preview = previewProposal(s.sessions, rec.proposal, guardCtx(s), excluded);
           const after = new Map(preview.sessions.map((x) => [x.id, x]));
           set({
             sessions: preview.sessions.sort(sortByDate),
@@ -483,24 +450,15 @@ export const useStore = create<Store>()(
           });
           for (const [sid, sess] of after) if (before.get(sid) !== sess) enqueue('scheduled_sessions', sid);
           for (const sid of before.keys()) if (!after.has(sid)) enqueue('scheduled_sessions', sid, 'delete');
-          enqueue('ai_recommendations', id);
+          enqueue('plan_suggestions', id);
           return { errors: preview.errors };
         },
         rejectRecommendation: (id) => {
           set((s) => ({ recommendations: s.recommendations.map((r) => (r.id === id ? { ...r, status: 'rejected' } : r)) }));
-          enqueue('ai_recommendations', id);
+          enqueue('plan_suggestions', id);
         },
-        saveReview: (r) => set((s) => ({ reviews: [r, ...s.reviews.filter((x) => x.weekStart !== r.weekStart)].slice(0, 52) })),
 
         setNotifications: (patch) => set((s) => ({ notifications: { ...s.notifications, ...patch } })),
-        setAi: (patch) => set((s) => ({ ai: { ...s.ai, ...patch } })),
-        recordAiUsage: (inputTokens, outputTokens) =>
-          set((s) => {
-            const d = today();
-            const cur = s.aiUsage.find((u) => u.date === d) ?? { date: d, requests: 0, inputTokens: 0, outputTokens: 0 };
-            const next = { ...cur, requests: cur.requests + 1, inputTokens: cur.inputTokens + inputTokens, outputTokens: cur.outputTokens + outputTokens };
-            return { aiUsage: [next, ...s.aiUsage.filter((u) => u.date !== d)].slice(0, 62) };
-          }),
 
         ackOutbox: (items) =>
           set((s) => ({ outbox: s.outbox.filter((o) => !items.some((i) => i.table === o.table && i.id === o.id && i.at === o.at)) })),
@@ -531,11 +489,10 @@ export const useStore = create<Store>()(
                 ? [...s.customExercises.filter((c) => !patch.customExercises!.some((r) => r.id === c.id)), ...patch.customExercises]
                 : s.customExercises,
               recommendations: patch.recommendations
-                ? merge(
-                    s.recommendations.map((r) => ({ ...r, updatedAt: r.createdAt })),
-                    patch.recommendations.map((r) => ({ ...r, updatedAt: r.createdAt })),
-                    'ai_recommendations',
-                  ).map(({ updatedAt: _u, ...r }) => r as Recommendation)
+                ? [
+                    ...s.recommendations.filter((l) => pending.has(`plan_suggestions:${l.id}`) || !patch.recommendations!.some((r) => r.id === l.id)),
+                    ...patch.recommendations.filter((r) => !pending.has(`plan_suggestions:${r.id}`) || !s.recommendations.some((l) => l.id === r.id)),
+                  ].sort((a, b) => b.createdAt.localeCompare(a.createdAt))
                 : s.recommendations,
               lastPulledAt: pulledAt,
             };
@@ -547,8 +504,24 @@ export const useStore = create<Store>()(
     },
     {
       name: 'trainer-store-v1',
-      version: 1,
+      version: 2,
       storage: createJSONStorage(() => AsyncStorage),
+      // v2 removed the AI coach: drop its persisted fields and AI-only outbox entries.
+      migrate: (persisted, version) => {
+        const st = (persisted ?? {}) as Record<string, unknown>;
+        if (version < 2) {
+          delete st.messages;
+          delete st.ai;
+          delete st.aiUsage;
+          delete st.reviews;
+          const outbox = (st.outbox as OutboxItem[] | undefined) ?? [];
+          st.outbox = outbox
+            .filter((o) => (o.table as string) !== 'ai_messages')
+            .map((o) => ((o.table as string) === 'ai_recommendations' ? { ...o, table: 'plan_suggestions' as SyncTable } : o));
+          st.recommendations = ((st.recommendations as Recommendation[] | undefined) ?? []).map(({ source: _s, conversationId: _c, ...r }: Recommendation & { source?: string; conversationId?: string }) => r);
+        }
+        return st as unknown as Store;
+      },
       partialize: (s) => {
         // Functions are not persisted; everything else is.
         const out: Partial<State> = {};

@@ -1,6 +1,6 @@
 // Apply a proposal's changes to the schedule (pure). Used for previews and for
-// committing an approved recommendation.
-import type { PlanChange, Proposal, SessionDraft } from './ai-schemas';
+// committing an approved suggestion.
+import type { PlanChange, Proposal, SessionDraft } from './proposal';
 import { getExercise } from './exercises';
 import { reviewPlan, type GuardrailContext, type Warning } from './guardrails';
 import { nowIso, uuid } from './id';
@@ -9,13 +9,11 @@ import type { ScheduledSession, SessionSource } from './types';
 export interface Recommendation {
   id: string;
   createdAt: string;
-  source: 'ai' | 'deterministic';
   status: 'pending' | 'approved' | 'rejected';
   proposal: Proposal;
   warnings: Warning[];
   /** Indices of changes the user unticked before approving. */
   excluded?: number[];
-  conversationId?: string;
 }
 
 export function draftToSession(d: SessionDraft, source: SessionSource, id = uuid()): ScheduledSession {
@@ -43,7 +41,7 @@ export interface ApplyResult {
 export function applyChanges(
   sessions: ScheduledSession[],
   changes: PlanChange[],
-  source: SessionSource = 'ai',
+  source: SessionSource = 'deterministic',
 ): ApplyResult {
   const map = new Map(sessions.map((s) => [s.id, { ...s }]));
   const changedIds = new Set<string>();
@@ -116,7 +114,7 @@ export function previewProposal(
   proposal: Proposal,
   ctx: GuardrailContext,
   excluded: number[] = [],
-  source: SessionSource = 'ai',
+  source: SessionSource = 'deterministic',
 ) {
   const changes = proposal.changes.filter((_, i) => !excluded.includes(i));
   const applied = applyChanges(sessions, changes, source);

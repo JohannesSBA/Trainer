@@ -71,10 +71,12 @@ export default function RunDetail() {
       ) : null}
       {r.notes ? <Banner text={r.notes} /> : null}
       <Button label="Done" onPress={() => (router.canGoBack() ? router.back() : router.replace('/'))} />
-      <Row className="mt-3 justify-center gap-1">
-        <Ionicons name="information-circle-outline" size={14} color={C.faint} />
-        <Text className="text-[12px] text-faint">Splits show seconds per {distLabel(units)}; lower is faster.</Text>
-      </Row>
+      {full.length ? (
+        <Row className="mt-3 justify-center gap-1">
+          <Ionicons name="information-circle-outline" size={14} color={C.faint} />
+          <Text className="text-[12px] text-faint">Splits show time per {distLabel(units)}; lower is faster.</Text>
+        </Row>
+      ) : null}
     </Screen>
   );
 }

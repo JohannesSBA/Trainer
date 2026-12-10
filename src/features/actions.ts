@@ -1,7 +1,7 @@
 // Navigation-level actions shared across screens.
 import { router } from 'expo-router';
 
-import type { Proposal } from '@/domain/ai-schemas';
+import type { Proposal } from '@/domain/proposal';
 import type { ScheduledSession } from '@/domain/types';
 import { useStore } from '@/state/store';
 
@@ -22,9 +22,9 @@ export function startBlankWorkout(templateId?: string) {
   router.push(`/workout/${id}`);
 }
 
-/** Store a proposal as a pending recommendation and open its review screen. */
-export function reviewProposal(p: Proposal, source: 'ai' | 'deterministic' = 'deterministic') {
-  const rec = useStore.getState().addRecommendation(p, source);
+/** Store a proposal as a pending suggestion and open its review screen. */
+export function reviewProposal(p: Proposal) {
+  const rec = useStore.getState().addRecommendation(p);
   router.push(`/proposal/${rec.id}`);
   return rec;
 }

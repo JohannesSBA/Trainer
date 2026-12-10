@@ -1,5 +1,5 @@
 // Core domain types. Pure TypeScript — no React Native imports — so the same
-// logic runs in the app, in Jest, and (copied) in Supabase Edge Functions.
+// logic runs in the app and in Jest.
 
 export type Units = 'metric' | 'imperial';
 export type Goal = 'muscle' | 'strength' | 'endurance' | 'weight_loss' | 'general' | 'hybrid';
@@ -94,7 +94,7 @@ export type SessionKind = 'strength' | 'run' | 'rest' | 'mobility';
 export type RunType = 'easy' | 'recovery' | 'long' | 'tempo' | 'intervals' | 'hills' | 'race';
 export type StrengthFocus = 'upper' | 'lower' | 'full' | 'push' | 'pull' | 'legs';
 export type SessionStatus = 'planned' | 'completed' | 'skipped' | 'partial';
-export type SessionSource = 'deterministic' | 'ai' | 'manual';
+export type SessionSource = 'deterministic' | 'manual';
 
 export interface PlannedExercise {
   exerciseId: string;
@@ -156,7 +156,7 @@ export interface LoggedExercise {
   plannedRepsMax?: number;
   restSec: number;
   notes?: string;
-  /** Coach/planner hint for this exercise (read-only, not synced). */
+  /** Planner hint for this exercise (read-only, not synced). */
   planNote?: string;
   sets: LoggedSet[];
 }

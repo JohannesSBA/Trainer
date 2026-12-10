@@ -8,6 +8,7 @@ import { adherence, dayStreak } from '@/domain/analytics';
 import { formatDayLabel, startOfWeek, today, weekDates, localDate } from '@/domain/dates';
 import { exerciseName } from '@/domain/exercises';
 import { activePain, readiness } from '@/domain/guardrails';
+import { painProposal } from '@/domain/pain';
 import { proposeReschedule } from '@/domain/reschedule';
 import type { ScheduledSession } from '@/domain/types';
 import { formatDistance, formatWeight, paceRange } from '@/domain/units';
@@ -47,6 +48,11 @@ export default function Home() {
   const streak = dayStreak(workouts, runs, t);
   const ready = readiness(recovery, t);
   const pain = activePain(recovery, t);
+  const profileForPain = profile;
+  const painFix = useMemo(
+    () => (pain && profileForPain ? painProposal(sessions, { profile: profileForPain, runs, workouts, recovery, date: t }) : undefined),
+    [pain, profileForPain, sessions, runs, workouts, recovery, t],
+  );
   const checkedIn = recovery.some((r) => r.date === t);
   const pending = recs.filter((r) => r.status === 'pending');
   const missed = useMemo(() => proposeReschedule({ sessions, fromDate: t }), [sessions, t]);
@@ -89,7 +95,12 @@ export default function Home() {
         )}
       </View>
 
-      {pain ? <Banner tone={pain.severity >= 7 ? 'danger' : 'warn'} text={`You reported ${pain.area} pain (${pain.severity}/10). Don't train through sharp or worsening pain — get it checked if it persists.`} /> : null}
+      {pain ? (
+        <View className="mb-3">
+          <Banner tone={pain.severity >= 7 ? 'danger' : 'warn'} text={`You reported ${pain.area} pain (${pain.severity}/10). Don't train through sharp or worsening pain — get it checked if it persists.`} />
+          {painFix ? <Button label="Adjust my plan around it" icon="bandage-outline" variant="secondary" size="sm" onPress={() => reviewProposal(painFix)} /> : null}
+        </View>
+      ) : null}
       {missedCount > 0 ? (
         <Card className="mb-3 mt-1" onPress={() => missed && reviewProposal(missed)} accessibilityLabel="Reschedule missed sessions">
           <Row className="gap-3">
@@ -117,7 +128,7 @@ export default function Home() {
             </Ring>
             <View className="flex-1 gap-3">
               <Row className="justify-between">
-                <Stat small label="Sessions" value={`${ad.completed + ad.partial}/${ad.planned}`} />
+                <Stat small label="Sessions" value={`${ad.completed}/${ad.planned}`} unit={ad.partial ? `+${ad.partial} partial` : undefined} />
                 <Stat small label="Streak" value={String(streak)} unit={streak === 1 ? 'day' : 'days'} />
               </Row>
               <Stat small label="Running" value={formatDistance(weekKm, units, 1).split(' ')[0]} unit={`/ ${formatDistance(plannedKm, units, 1)}`} color={C.run} />
@@ -159,7 +170,7 @@ function TodayCard({ s, units }: { s: ScheduledSession; units: 'metric' | 'imper
       <View style={{ backgroundColor: `${color}14` }} className="p-4">
         <Row className="gap-2">
           <Ionicons name={kindIcon(s)} size={18} color={color} />
-          <Text style={{ color }} className="text-[13px] font-semibold uppercase tracking-wider">{s.kind === 'run' ? s.run?.runType : s.strength?.focus} · {s.source === 'ai' ? 'AI plan' : s.source === 'manual' ? 'Custom' : 'Plan'}</Text>
+          <Text style={{ color }} className="text-[13px] font-semibold uppercase tracking-wider">{s.kind === 'run' ? s.run?.runType : s.strength?.focus} · {s.source === 'manual' ? 'Custom' : 'Plan'}</Text>
         </Row>
         <Text className="mt-2 text-[26px] font-bold tracking-tight text-ink">{s.title}</Text>
         {s.kind === 'run' && s.run ? (

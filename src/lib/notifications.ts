@@ -60,7 +60,7 @@ export async function rescheduleReminders(prefs: NotificationPrefs, sessions: Sc
       await schedule('Tomorrow: ' + keyRun.title, 'A good night’s sleep and some carbs tonight will help.', at(addDays(d, -1), '19:30'));
     }
     if (prefs.missedNudge) {
-      await schedule('Still time today', `${day[0].title} is open. Short on time? Ask the coach for a shorter version — or move it.`, at(d, '19:00'));
+      await schedule('Still time today', `${day[0].title} is open. Short on time? Move it to another day.`, at(d, '19:00'));
     }
   }
   if (prefs.weeklyReview) {

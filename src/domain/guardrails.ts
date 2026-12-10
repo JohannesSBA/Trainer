@@ -1,4 +1,4 @@
-// Explicit training rules. Every plan — deterministic or AI-generated — passes
+// Explicit training rules. Every plan — generated or rescheduled — passes
 // through these before the user sees it. Numeric overreach is clamped; pattern
 // problems (stacked hard days, training through pain) become visible warnings.
 import { addDays, diffDays, startOfWeek, localDate } from './dates';

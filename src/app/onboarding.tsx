@@ -58,7 +58,7 @@ export default function Onboarding() {
               <Ionicons name="pulse" size={34} color={C.bg} />
             </View>
             <Text className="text-[44px] font-bold leading-[48px] tracking-tight text-ink">Train with{'\n'}a plan that{'\n'}adapts.</Text>
-            <Text className="mt-4 text-[17px] leading-6 text-muted">Strength and running in one schedule. Log every set and kilometer, and get a coach that adjusts your week around how training is actually going — with your approval.</Text>
+            <Text className="mt-4 text-[17px] leading-6 text-muted">Strength and running in one schedule. Log every set and kilometer, and get a plan that adjusts your week around how training is actually going — with your approval.</Text>
           </View>
           <View className="gap-3">
             <Button label="Set up my plan" size="lg" onPress={() => setStep(0)} />

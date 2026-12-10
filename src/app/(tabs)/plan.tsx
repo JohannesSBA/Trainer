@@ -9,7 +9,6 @@ import { weekRunKm } from '@/domain/guardrails';
 import { proposeReschedule } from '@/domain/reschedule';
 import { formatDistance } from '@/domain/units';
 import { reviewProposal } from '@/features/actions';
-import { aiAvailability, aiPlanWeek } from '@/lib/ai';
 import { useStore } from '@/state/store';
 import { SessionRow } from '@/ui/fitness';
 import { Banner, Button, Card, Chip, IconButton, Row, Screen, Section, Title, tap } from '@/ui/primitives';
@@ -21,7 +20,6 @@ export default function Plan() {
   const [weekStart, setWeekStart] = useState(startOfWeek(t));
   const [moving, setMoving] = useState<string | undefined>();
   const [blockOpen, setBlockOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | undefined>();
   const sessions = useStore((s) => s.sessions);
   const runs = useStore((s) => s.runs);
@@ -48,34 +46,16 @@ export default function Plan() {
     setMoving(undefined);
   };
 
-  const regen = async (useAi: boolean) => {
-    const from = weekStart < t ? t : weekStart;
-    if (useAi) {
-      setBusy(true);
-      try {
-        const res = await aiPlanWeek(weekStart);
-        if (res?.proposal) reviewProposal(res.proposal, 'ai');
-        else setNotice(res?.reply ?? 'The coach did not suggest changes.');
-      } catch (e) {
-        setNotice(`${e instanceof Error ? e.message : 'AI unavailable'} Used the built-in planner instead.`);
-        regenerate(weekStart, from);
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-    const r = regenerate(weekStart, from);
+  const regen = () => {
+    const r = regenerate(weekStart, weekStart < t ? t : weekStart);
     setNotice(r.rationale[0]);
   };
 
-  const askRegen = async () => {
-    const ai = await aiAvailability();
-    const run = (v: boolean) => void regen(v);
-    if (Platform.OS === 'web') return run(ai.ok);
-    Alert.alert('Regenerate this week?', 'Planned sessions from today onward are replaced. Completed and custom sessions are kept.', [
+  const askRegen = () => {
+    if (Platform.OS === 'web') return regen();
+    Alert.alert('Regenerate this week?', 'Planned sessions from today onward are rebuilt. Completed sessions and anything you moved or edited are kept.', [
       { text: 'Cancel', style: 'cancel' },
-      { text: 'Built-in planner', onPress: () => run(false) },
-      ...(ai.ok ? [{ text: 'AI coach (preview first)', onPress: () => run(true) }] : []),
+      { text: 'Regenerate', onPress: regen },
     ]);
   };
 
@@ -159,7 +139,7 @@ export default function Plan() {
           <View className="gap-2.5">
             <Button label="Add a session" icon="add" variant="secondary" onPress={() => router.push({ pathname: '/session/new', params: { weekStart } })} />
             <Button label="I can't train some days…" icon="calendar-clear-outline" variant="secondary" onPress={() => setBlockOpen(true)} />
-            <Button label="Regenerate remaining week" icon="refresh" variant="secondary" loading={busy} onPress={askRegen} />
+            <Button label="Regenerate remaining week" icon="refresh" variant="secondary" onPress={askRegen} />
           </View>
         </Section>
       ) : null}

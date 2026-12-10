@@ -1,13 +1,14 @@
 import { describe, expect, it } from '@jest/globals';
 
-import { CoachResponseSchema } from '../ai-schemas';
+import type { Proposal } from '../proposal';
 import { computePRs, adherence, weekStreak } from '../analytics';
 import { applyChanges, previewProposal, sanitizeProposal } from '../changes';
 import { addDays, localDate, startOfWeek, weekday } from '../dates';
 import { computeSplits, elevationGainM, trackDistanceKm } from '../gps';
-import { baselineWeeklyKm, isHard, reviewPlan, weeklyKmCap, weekRunKm } from '../guardrails';
+import { baselineWeeklyKm, isHard, isLegHeavy, reviewPlan, weeklyKmCap, weekRunKm } from '../guardrails';
 import { estimate5kPace, riegel } from '../pace';
-import { buildWeekPlan } from '../planner';
+import { painProposal, painRegion } from '../pain';
+import { buildRun, buildWeekPlan } from '../planner';
 import { clampTargetWeight, e1rm, recommendLoad } from '../progression';
 import { proposeReschedule } from '../reschedule';
 import type { RoutePoint, ScheduledSession } from '../types';
@@ -76,7 +77,7 @@ describe('running volume guardrails', () => {
   });
   it('scales down an over-ambitious week', () => {
     const s = (date: string, km: number): ScheduledSession => ({
-      id: date, date, kind: 'run', title: 'Run', status: 'planned', source: 'ai', updatedAt: '',
+      id: date, date, kind: 'run', title: 'Run', status: 'planned', source: 'deterministic', updatedAt: '',
       run: { runType: 'easy', distanceKm: km, structure: [], purpose: '' },
     });
     const { sessions, warnings } = reviewPlan([s(MONDAY, 15), s('2026-11-04', 15), s('2026-11-07', 20)], ctx());
@@ -139,26 +140,19 @@ describe('rescheduling', () => {
 });
 
 describe('proposals', () => {
-  it('validates AI output and drops unknown exercises', () => {
-    const raw = {
-      reply: 'Here is a lighter session.',
-      proposal: {
-        title: 'Swap', summary: 's', rationale: [],
-        changes: [{ op: 'create', session: { date: MONDAY, kind: 'strength', title: 'Upper', strength: { focus: 'upper', exercises: [
-          { exerciseId: 'bench_press', sets: 3, repsMin: 8, repsMax: 6, restSec: 120 },
-          { exerciseId: 'made_up_move', sets: 3, repsMin: 8, repsMax: 10, restSec: 90 },
-        ] } } }],
-      },
+  it('drops unknown exercises and fixes inverted rep ranges', () => {
+    const raw: Proposal = {
+      title: 'Swap', summary: 's', rationale: [],
+      changes: [{ op: 'create', session: { date: MONDAY, kind: 'strength', title: 'Upper', strength: { focus: 'upper', exercises: [
+        { exerciseId: 'bench_press', sets: 3, repsMin: 8, repsMax: 6, restSec: 120 },
+        { exerciseId: 'made_up_move', sets: 3, repsMin: 8, repsMax: 10, restSec: 90 },
+      ] } } }],
     };
-    const parsed = CoachResponseSchema.parse(raw);
-    const { proposal, warnings } = sanitizeProposal(parsed.proposal!);
+    const { proposal, warnings } = sanitizeProposal(raw);
     const ex = (proposal.changes[0] as { session: { strength: { exercises: { exerciseId: string; repsMax: number }[] } } }).session.strength.exercises;
     expect(ex.map((e) => e.exerciseId)).toEqual(['bench_press']);
     expect(ex[0].repsMax).toBe(8);
     expect(warnings[0].code).toBe('unknown_exercise');
-  });
-  it('rejects malformed changes', () => {
-    expect(CoachResponseSchema.safeParse({ reply: 'x', proposal: { title: 't', summary: 's', rationale: [], changes: [{ op: 'explode' }] } }).success).toBe(false);
   });
   it('clamps load in a preview', () => {
     const ws = [workout('2026-10-30', 'bench_press', [set(80, 8)])];
@@ -231,5 +225,60 @@ describe('analytics', () => {
 describe('local dates', () => {
   it('uses the local calendar day, not the UTC day (tests run in America/Chicago)', () => {
     expect(localDate('2026-11-05T01:30:00.000Z')).toBe('2026-11-04');
+  });
+});
+
+describe('pain adaptation', () => {
+  const knee = (severity: number) => [{ id: 'r', date: MONDAY, energy: 3, soreness: 2, sleep: 3, stress: 2, pain: { area: 'Knee', severity }, updatedAt: '' }];
+  it('classifies regions', () => {
+    expect(painRegion('Knee')).toBe('lower');
+    expect(painRegion('Shoulder')).toBe('upper');
+    expect(painRegion('Lower back')).toBe('back');
+  });
+  it('severe knee pain removes running and leg days from a new week', () => {
+    const plan = buildWeekPlan(profile(), MONDAY, ctx({ recovery: knee(8) }));
+    expect(plan.sessions.some((s) => s.kind === 'run')).toBe(false);
+    expect(plan.sessions.some(isLegHeavy)).toBe(false);
+    expect(plan.rationale[0]).toMatch(/knee pain/i);
+  });
+  it('moderate knee pain turns hard runs easy', () => {
+    const plan = buildWeekPlan(profile(), MONDAY, ctx({ recovery: knee(5) }));
+    const runs = plan.sessions.filter((s) => s.kind === 'run');
+    expect(runs.length).toBeGreaterThan(0);
+    expect(runs.every((s) => s.run?.runType === 'easy')).toBe(true);
+  });
+  it('builds a reviewable proposal for the coming days', () => {
+    const week = buildWeekPlan(profile(), MONDAY, ctx()).sessions;
+    const p = painProposal(week, ctx({ recovery: knee(8) }))!;
+    expect(p.changes.length).toBeGreaterThan(0);
+    expect(p.changes.every((c) => c.op === 'replace')).toBe(true);
+    expect(p.summary).toMatch(/doctor or physio/);
+  });
+  it('does nothing without pain', () => {
+    const week = buildWeekPlan(profile(), MONDAY, ctx()).sessions;
+    expect(painProposal(week, ctx())).toBeUndefined();
+  });
+});
+
+describe('rescheduling across weeks', () => {
+  it('moves sessions off blocked days next week', () => {
+    const next = addDays(MONDAY, 7);
+    const sessions = [...buildWeekPlan(profile(), MONDAY, ctx()).sessions, ...buildWeekPlan(profile(), next, ctx()).sessions];
+    const tue = addDays(next, 1);
+    const wed = addDays(next, 2);
+    const p = proposeReschedule({ sessions, fromDate: '2026-11-04', blocked: [tue, wed], includeMissed: false })!;
+    expect(p).toBeDefined();
+    const applied = applyChanges(sessions, p.changes).sessions;
+    expect(applied.some((s) => (s.date === tue || s.date === wed) && s.status === 'planned' && s.kind !== 'rest')).toBe(false);
+    // Moved sessions stay inside next week.
+    for (const c of p.changes) if (c.op === 'move') expect(startOfWeek(c.toDate)).toBe(next);
+  });
+});
+
+describe('units in run instructions', () => {
+  it('uses miles for imperial users', () => {
+    const r = buildRun('tempo', 8, profile({ units: 'imperial' }));
+    expect(r.warmup).toMatch(/mi/);
+    expect(r.structure.join(' ')).not.toMatch(/km/);
   });
 });

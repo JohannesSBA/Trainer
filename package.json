@@ -43,7 +43,6 @@
     "react-native-web": "~0.21.4",
     "react-native-worklets": "0.13.0",
     "tailwindcss": "^3.4.17",
-    "zod": "^4.6.7",
     "zustand": "^5.0.16"
   },
   "devDependencies": {
@@ -64,8 +63,7 @@
     "lint": "expo lint",
     "typecheck": "tsc --noEmit",
     "test": "TZ=America/Chicago jest",
-    "sync:shared": "node scripts/sync-shared.mjs",
-    "check": "npm run typecheck && npm run lint && npm test && node scripts/sync-shared.mjs --check"
+    "check": "npm run typecheck && npm run lint && npm test"
   },
   "private": true,
   "jest": {

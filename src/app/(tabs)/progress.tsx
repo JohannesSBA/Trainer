@@ -17,15 +17,14 @@ import {
   weeklyVolume,
   weeklyWorkouts,
 } from '@/domain/analytics';
-import { addDays, parseISODate, startOfWeek, today } from '@/domain/dates';
+import { addDays, formatDayLabel, parseISODate, startOfWeek, today } from '@/domain/dates';
 import { exerciseName, MUSCLE_LABEL } from '@/domain/exercises';
-import { deterministicReview } from '@/domain/review';
+import { deterministicReview, reviewAvailable } from '@/domain/review';
 import type { MuscleGroup } from '@/domain/types';
 import { formatDuration, formatPace, formatWeight, kgToDisplay, kmToDisplay, distLabel, weightLabel } from '@/domain/units';
-import { aiAvailability, aiWeeklyReview } from '@/lib/ai';
 import { useStore } from '@/state/store';
 import { BarChart, HBars, LineChart } from '@/ui/charts';
-import { Banner, Button, Card, Chip, Row, Screen, Section, Segmented, Stat, Title } from '@/ui/primitives';
+import { Card, Chip, Row, Screen, Section, Segmented, Stat, Title } from '@/ui/primitives';
 import { C } from '@/ui/theme';
 
 const RANGES = { '8': 8, '12': 12, '26': 26 } as const;
@@ -101,7 +100,7 @@ export default function Progress() {
             <Text className="text-[14px] font-semibold text-ink">Weekly volume</Text>
             <Text className="text-[13px] text-muted">{formatWeight(totalVol, units)} total</Text>
           </Row>
-          <BarChart data={data.vol.map((v) => ({ label: label(v.weekStart), value: kgToDisplay(v.value, units) }))} format={(v) => `${(v / 1000).toFixed(1)}k ${weightLabel(units)}`} />
+          <BarChart data={data.vol.map((v) => ({ label: label(v.weekStart), value: kgToDisplay(v.value, units) }))} format={(v) => (v >= 1000 ? `${(v / 1000).toFixed(1)}k ${weightLabel(units)}` : `${Math.round(v)} ${weightLabel(units)}`)} />
         </Card>
         <Card className="mb-3">
           <Text className="mb-1 text-[14px] font-semibold text-ink">Workouts per week</Text>
@@ -139,7 +138,7 @@ export default function Progress() {
         <Card className="mb-3">
           <Row className="mb-2 justify-between">
             <Text className="text-[14px] font-semibold text-ink">Weekly distance</Text>
-            <Text className="text-[13px] text-muted">{kmToDisplay(totalKm, units).toFixed(0)} {distLabel(units)} total</Text>
+            <Text className="text-[13px] text-muted">{kmToDisplay(totalKm, units).toFixed(1)} {distLabel(units)} total</Text>
           </Row>
           <BarChart data={data.km.map((v) => ({ label: label(v.weekStart), value: kmToDisplay(v.value, units) }))} color={C.run} format={(v) => `${v.toFixed(1)} ${distLabel(units)}`} />
         </Card>
@@ -175,46 +174,40 @@ export default function Progress() {
 }
 
 function WeeklyReviewCard() {
-  const reviews = useStore((s) => s.reviews);
   const sessions = useStore((s) => s.sessions);
   const workouts = useStore((s) => s.workouts);
   const runs = useStore((s) => s.runs);
   const recovery = useStore((s) => s.recovery);
-  const saveReview = useStore((s) => s.saveReview);
+  const startedOn = useStore((s) => s.startedOn);
   const units = useStore((s) => s.profile?.units ?? 'metric');
-  const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | undefined>();
-  const lastWeek = addDays(startOfWeek(today()), -7);
-  const existing = reviews.find((r) => r.weekStart === lastWeek);
-  const review = existing ?? { ...deterministicReview(lastWeek, { sessions, workouts, runs, recovery }, units), source: 'deterministic' as const, weekStart: lastWeek, createdAt: '' };
+  const thisWeek = startOfWeek(today());
+  const lastWeek = addDays(thisWeek, -7);
 
-  const generate = async () => {
-    setBusy(true);
-    setNote(undefined);
-    try {
-      const ai = await aiAvailability();
-      if (!ai.ok) throw new Error(ai.reason);
-      const r = await aiWeeklyReview();
-      saveReview({ ...r, weekStart: lastWeek, source: 'ai', createdAt: new Date().toISOString() });
-    } catch (e) {
-      setNote(e instanceof Error ? e.message : 'AI unavailable');
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  if (!reviewAvailable(lastWeek, { sessions, workouts, runs }, startedOn)) {
+    return (
+      <Section title="Weekly review">
+        <Card>
+          <Row className="gap-2">
+            <Ionicons name="analytics-outline" size={16} color={C.accent} />
+            <Text className="flex-1 text-[15px] leading-5 text-muted">
+              Your first weekly review arrives on {formatDayLabel(addDays(thisWeek, 7))}, after a full week of training.
+            </Text>
+          </Row>
+        </Card>
+      </Section>
+    );
+  }
+  const review = deterministicReview(lastWeek, { sessions, workouts, runs, recovery }, units);
   return (
     <Section title="Last week’s review">
       <Card>
         <Row className="mb-2 gap-2">
-          <Ionicons name={review.source === 'ai' ? 'sparkles' : 'analytics-outline'} size={16} color={C.accent} />
+          <Ionicons name="analytics-outline" size={16} color={C.accent} />
           <Text className="flex-1 text-[17px] font-bold text-ink">{review.headline}</Text>
         </Row>
         <List title="Improved" items={review.improved} color={C.ok} icon="trending-up" />
         <List title="Needs attention" items={review.attention} color={C.warn} icon="alert-circle-outline" />
         <List title="Next week" items={review.nextWeek} color={C.recover} icon="arrow-forward-circle-outline" />
-        {note ? <Banner tone="info" text={note} /> : null}
-        {review.source !== 'ai' ? <Button label="Get AI review" icon="sparkles" variant="secondary" size="sm" loading={busy} onPress={generate} className="mt-2" /> : null}
       </Card>
     </Section>
   );
